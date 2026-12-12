@@ -16,6 +16,8 @@ interface Props {
   onResetOmikuji: () => void;
   onOpenShop: () => void;
   onDepartOmikuji: () => void;
+  resumeName?: string;
+  onResume?: () => void;
 }
 
 export const IntroView: React.FC<Props> = ({
@@ -24,6 +26,8 @@ export const IntroView: React.FC<Props> = ({
   onResetOmikuji,
   onOpenShop,
   onDepartOmikuji,
+  resumeName,
+  onResume,
 }) => {
   const s2Ref = useRef<HTMLDivElement | null>(null);
   const [shaking, setShaking] = useState(false);
@@ -92,7 +96,11 @@ export const IntroView: React.FC<Props> = ({
               </i>
             ))}
           </h1>
-          <p className="sub">市バスに乗らない、穴場の旅。</p>
+          <p className="sub">
+            住む人も、訪れる人も、うれしい。
+            <br />
+            知られざる京の秘境へ。
+          </p>
         </div>
 
         <button
@@ -107,7 +115,7 @@ export const IntroView: React.FC<Props> = ({
           <svg viewBox="0 0 24 40" width="24" aria-hidden="true">
             <path
               d="M12 4v26M4 22l8 10 8-10"
-              stroke="#FAF6EA"
+              stroke="currentColor"
               strokeWidth="2"
               fill="none"
             />
@@ -225,7 +233,7 @@ export const IntroView: React.FC<Props> = ({
             </div>
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
               <button className="depart" onClick={onDepartOmikuji}>
-                このルートで旅に出る
+                この経路を確認する
               </button>
               <button
                 className="btn-back"
@@ -239,6 +247,16 @@ export const IntroView: React.FC<Props> = ({
               </button>
             </div>
           </div>
+        )}
+        {resumeName && (
+          <button className="ema" onClick={onResume} aria-label={`保存した経路「${resumeName}」で旅を続ける`}>
+            <i className="ema-cord" aria-hidden="true" />
+            <span className="ema-body">
+              <small>旅のつづき</small>
+              <b>{resumeName}</b>
+              <em aria-hidden="true">旅</em>
+            </span>
+          </button>
         )}
       </div>
     </section>

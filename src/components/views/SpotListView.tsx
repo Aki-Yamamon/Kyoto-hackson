@@ -1,8 +1,9 @@
 import React from 'react';
-import { GENRES, MAX_SPOTS_BY_TIME, TIME_OPTIONS } from '../../data/spots';
+import { GENRES, TIME_OPTIONS } from '../../data/spots';
 import { OmamoriSpec, Spot } from '../../types/travel';
 import { formatYen } from '../../utils/route';
 import { OmamoriSvg } from '../OmamoriSvg';
+import { SpotPhoto } from '../SpotPhoto';
 
 interface Props {
   omamori: OmamoriSpec;
@@ -23,8 +24,6 @@ export const SpotListView: React.FC<Props> = ({
   onBack,
   onOpenNotebook,
 }) => {
-  const maxAllowed = MAX_SPOTS_BY_TIME[timeIndex];
-  const maxReached = likedIds.length >= maxAllowed;
 
   return (
     <>
@@ -40,13 +39,8 @@ export const SpotListView: React.FC<Props> = ({
           <div>
             <h1 style={{ fontSize: '22px' }}>お守りが導く穴場</h1>
             <p>
-              {TIME_OPTIONS[timeIndex]}コース：最大{maxAllowed}か所まで旅先に加えられます
+              {TIME_OPTIONS[timeIndex]}コース：気になる場所を、いくつでも旅先に加えられます
             </p>
-            {maxReached && (
-              <div className="warn">
-                選択上限（{maxAllowed}か所）に達しました。下部のボタンから行程表を作成できます。
-              </div>
-            )}
           </div>
         </header>
 
@@ -57,9 +51,9 @@ export const SpotListView: React.FC<Props> = ({
         {spots.length > 0 ? (
           spots.map((s, idx) => {
             const isLiked = likedIds.includes(s.id);
-            const disabled = !isLiked && maxReached;
             return (
               <article className="card" key={s.id}>
+                <SpotPhoto spot={s} size="wide" />
                 <div className="card-body">
                   <div className="card-tanzaku" aria-hidden="true">
                     <span>{s.name}</span>
@@ -71,15 +65,10 @@ export const SpotListView: React.FC<Props> = ({
                       <span>最寄：{s.station}</span>
                     </div>
                     <h3>{s.name}</h3>
-                    <p>{s.catchcopy}</p>
-                    <p
-                      style={{
-                        marginTop: '6px',
-                        fontSize: '12.5px',
-                        color: 'var(--sumi-mute)',
-                      }}
-                    >
-                      一人旅メモ：{s.soloMemo}
+                    <p className="spot-line">{s.catchcopy}</p>
+                    <p className="solo-tip">
+                      <b>ひとり旅のコツ</b>
+                      {s.soloMemo}
                     </p>
                   </div>
                 </div>
@@ -91,7 +80,6 @@ export const SpotListView: React.FC<Props> = ({
                   <button
                     className="btn-select"
                     aria-pressed={isLiked}
-                    disabled={disabled}
                     onClick={() => onToggleLike(s.id)}
                   >
                     {isLiked ? '選択済み' : '旅先に加える'}
@@ -110,10 +98,10 @@ export const SpotListView: React.FC<Props> = ({
       </div>
 
       <div className="fab-wrap">
-        <button className="fab-btn" onClick={onOpenNotebook}>
-          旅の手帳（行程表）を開く{' '}
+        <button className="fab-btn" disabled={likedIds.length === 0} onClick={onOpenNotebook}>
+          選んだ場所で経路をつくる{' '}
           <span className="badge">
-            {likedIds.length} / {maxAllowed}か所
+            {likedIds.length}か所
           </span>
         </button>
       </div>

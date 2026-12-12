@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { MAX_SPOTS_BY_TIME, SPOTS } from './data/spots';
+import { SPOTS, TIME_OPTIONS } from './data/spots';
 import {
   OmikujiResult,
   OmikujiRouteItem,
+  SavedRoute,
   SavedTripState,
   Spot,
   TagName,
@@ -11,6 +12,7 @@ import {
 import { generateTripPrologue, judgeMissionPhoto } from './utils/gemini';
 import { createOmamori } from './utils/omamori';
 import { buildOmikujiRoute, singleSpotCost } from './utils/route';
+import { ModeBar } from './components/ModeBar';
 import { SceneBackdrop } from './components/SceneBackdrop';
 import { TravelWipe } from './components/TravelWipe';
 import { ConditionView } from './components/views/ConditionView';
@@ -18,6 +20,7 @@ import { IntroView } from './components/views/IntroView';
 import { NotebookView } from './components/views/NotebookView';
 import { OmamoriView } from './components/views/OmamoriView';
 import { SpotListView } from './components/views/SpotListView';
+import { stampKey, TravelView } from './components/views/TravelView';
 
 const STORAGE_KEY = 'hitori_kyoto_trip_v1';
 
@@ -48,7 +51,7 @@ export default function App() {
     () => {
       if (!saved?.omikujiRouteIds) return null;
       return saved.omikujiRouteIds
-        .map((item) => {
+        .map((item): OmikujiRouteItem | null => {
           const spot = SPOTS.find((s) => s.id === item.id);
           return spot ? { spot, role: item.role, isCore: item.isCore } : null;
         })
@@ -62,10 +65,10 @@ export default function App() {
   const [stamps, setStamps] = useState<Record<string, string>>(saved?.stamps ?? {});
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [judging, setJudging] = useState<Record<string, boolean>>({});
-  const [routeConfirmed, setRouteConfirmed] = useState<boolean>(
-    saved?.routeConfirmed ?? false
+  const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>(saved?.savedRoutes ?? []);
+  const [activeRouteId, setActiveRouteId] = useState<string | null>(
+    saved?.activeRouteId ?? null
   );
-  const [aiPrologue, setAiPrologue] = useState<string>(saved?.aiPrologue ?? '');
 
   useEffect(() => {
     const payload: SavedTripState = {
@@ -83,8 +86,8 @@ export default function App() {
         : null,
       omikujiResult,
       stamps,
-      routeConfirmed,
-      aiPrologue,
+      savedRoutes,
+      activeRouteId,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   }, [
@@ -96,20 +99,14 @@ export default function App() {
     omikujiRoute,
     omikujiResult,
     stamps,
-    routeConfirmed,
-    aiPrologue,
+    savedRoutes,
+    activeRouteId,
   ]);
 
   const omamori = useMemo(
     () => createOmamori(tags, budget, timeIndex),
     [tags, budget, timeIndex]
   );
-
-  useEffect(() => {
-    const isLight = view === 1 || view === 3 || view === 4;
-    document.body.classList.toggle('theme-light', isLight);
-    document.documentElement.style.setProperty('--lantern-glow', omamori.accent);
-  }, [view, omamori.accent]);
 
   const matchedSpots = useMemo(() => {
     const hitCount = (s: Spot) =>
@@ -149,11 +146,53 @@ export default function App() {
     }, 1300);
   };
 
-  const handleConfirmRoute = async () => {
-    setRouteConfirmed(true);
-    const prologue = await generateTripPrologue(plannedSpots, startTime);
-    setAiPrologue(prologue);
+  const handleSaveRoute = () => {
+    if (!plannedSpots.length) return;
+    const ids = plannedSpots.map((x) => x.id).join(',');
+    const dup = savedRoutes.find(
+      (r) => r.items.map((i) => i.id).join(',') === ids && r.startTime === startTime
+    );
+    if (dup) {
+      setActiveRouteId(dup.id);
+      travelTo(5);
+      return;
+    }
+    const core = omikujiRoute?.find((x) => x.isCore)?.spot;
+    const first = plannedSpots[0].name;
+    const id = `r${Date.now()}`;
+    const route: SavedRoute = {
+      id,
+      name: core
+        ? `${core.name}を軸にした旅`
+        : `${first}${plannedSpots.length > 1 ? 'ほか' : ''}を巡る${TIME_OPTIONS[timeIndex]}の旅`,
+      createdAt: Date.now(),
+      startTime,
+      items: plannedSpots.map((x, i) => ({
+        id: x.id,
+        role: omikujiRoute?.[i]?.role,
+        isCore: omikujiRoute?.[i]?.isCore,
+      })),
+      prologue: '',
+    };
+    setSavedRoutes((prev) => [route, ...prev]);
+    setActiveRouteId(id);
+    travelTo(5);
+    generateTripPrologue(plannedSpots, startTime)
+      .then((text) =>
+        setSavedRoutes((prev) => prev.map((r) => (r.id === id ? { ...r, prologue: text } : r)))
+      )
+      .catch(() => {});
   };
+
+  const handleDeleteRoute = (id: string) => {
+    setSavedRoutes((prev) => prev.filter((r) => r.id !== id));
+    setStamps((prev) =>
+      Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(`${id}:`)))
+    );
+    if (activeRouteId === id) setActiveRouteId(null);
+  };
+
+  const latestRoute = savedRoutes.find((r) => r.id === activeRouteId) ?? savedRoutes[0];
 
   const handleMoveOrder = (index: number, dir: -1 | 1) => {
     const target = index + dir;
@@ -161,48 +200,56 @@ export default function App() {
     const next = [...likedIds];
     [next[index], next[target]] = [next[target], next[index]];
     setLikedIds(next);
-    setRouteConfirmed(false);
   };
 
-  const handleJudgePhoto = async (spot: Spot, file: File) => {
-    if (photos[spot.id]) URL.revokeObjectURL(photos[spot.id]);
-    const url = URL.createObjectURL(file);
-    setPhotos((prev) => ({ ...prev, [spot.id]: url }));
-    setJudging((prev) => ({ ...prev, [spot.id]: true }));
-
+  const handleJudgePhoto = async (routeId: string, spot: Spot, file: File) => {
+    const key = stampKey(routeId, spot.id);
+    if (photos[key]) URL.revokeObjectURL(photos[key]);
+    setPhotos((prev) => ({ ...prev, [key]: URL.createObjectURL(file) }));
+    setJudging((prev) => ({ ...prev, [key]: true }));
     const comment = await judgeMissionPhoto(spot, file);
-    setJudging((prev) => ({ ...prev, [spot.id]: false }));
-    setStamps((prev) => ({ ...prev, [spot.id]: comment }));
+    setJudging((prev) => ({ ...prev, [key]: false }));
+    setStamps((prev) => ({ ...prev, [key]: comment }));
   };
 
   return (
     <>
       <SceneBackdrop activeView={view} />
       <TravelWipe targetView={wipeTarget} reverse={wipeReverse} />
+      <ModeBar
+        mode={view === 5 ? 'travel' : 'search'}
+        savedCount={savedRoutes.length}
+        onSelect={(m) => {
+          if (m === 'travel' && view !== 5) travelTo(5);
+          if (m === 'search' && view === 5) travelTo(0);
+        }}
+      />
 
       <div id="app">
         {view === 0 && (
           <IntroView
             omikujiResult={omikujiResult}
+            resumeName={latestRoute?.name}
+            onResume={() => {
+              if (!latestRoute) return;
+              setActiveRouteId(latestRoute.id);
+              travelTo(5);
+            }}
             onDrawOmikuji={(res, core) => {
               const built = buildOmikujiRoute(core);
               setOmikujiResult(res);
               setOmikujiRoute(built);
               setLikedIds(built.map((x) => x.spot.id));
-              setRouteConfirmed(false);
-              setAiPrologue('');
-            }}
+                    }}
             onResetOmikuji={() => {
               setOmikujiResult(null);
               setOmikujiRoute(null);
               setLikedIds([]);
-              setRouteConfirmed(false);
-            }}
+                    }}
             onOpenShop={() => {
               setOmikujiResult(null);
               setOmikujiRoute(null);
-              setRouteConfirmed(false);
-              travelTo(1);
+                      travelTo(1);
             }}
             onDepartOmikuji={() => travelTo(4)}
           />
@@ -217,23 +264,18 @@ export default function App() {
             matchedCount={matchedSpots.length}
             onChangeBudget={(b) => {
               setBudget(b);
-              setRouteConfirmed(false);
-            }}
+                    }}
             onChangeTime={(t) => {
               setTimeIndex(t);
-              setLikedIds((prev) => prev.slice(0, MAX_SPOTS_BY_TIME[t]));
-              setRouteConfirmed(false);
-            }}
+                    }}
             onChangeStartTime={(st) => {
               setStartTime(st);
-              setRouteConfirmed(false);
-            }}
+                    }}
             onToggleTag={(tag) => {
               setTags((prev) =>
                 prev.includes(tag) ? prev.filter((x) => x !== tag) : [...prev, tag]
               );
-              setRouteConfirmed(false);
-            }}
+                    }}
             onBack={() => travelTo(0)}
             onNext={() => travelTo(2)}
           />
@@ -259,11 +301,9 @@ export default function App() {
             onToggleLike={(id) => {
               setLikedIds((prev) => {
                 if (prev.includes(id)) return prev.filter((x) => x !== id);
-                if (prev.length >= MAX_SPOTS_BY_TIME[timeIndex]) return prev;
                 return [...prev, id];
               });
-              setRouteConfirmed(false);
-            }}
+                    }}
             onBack={() => travelTo(1)}
             onOpenNotebook={() => travelTo(4)}
           />
@@ -275,14 +315,22 @@ export default function App() {
             omikujiRoute={omikujiRoute}
             timeIndex={timeIndex}
             startTime={startTime}
-            routeConfirmed={routeConfirmed}
-            aiPrologue={aiPrologue}
+            onBack={() => travelTo(omikujiRoute ? 0 : 3)}
+            onSave={handleSaveRoute}
+            onMoveOrder={handleMoveOrder}
+          />
+        )}
+
+        {view === 5 && (
+          <TravelView
+            routes={savedRoutes}
+            activeId={activeRouteId}
             photos={photos}
             stamps={stamps}
             judging={judging}
-            onBack={() => travelTo(omikujiRoute ? 0 : 3)}
-            onConfirm={handleConfirmRoute}
-            onMoveOrder={handleMoveOrder}
+            onSelect={setActiveRouteId}
+            onDelete={handleDeleteRoute}
+            onGoSearch={() => travelTo(0)}
             onJudgePhoto={handleJudgePhoto}
           />
         )}

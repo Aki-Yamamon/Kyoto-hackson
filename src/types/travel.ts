@@ -2,7 +2,8 @@ export type GenreId = 0 | 1 | 2;
 
 export type TagName = '神社・お寺' | 'カフェ' | '雑貨屋' | '景色' | '静かな場所';
 
-export type ViewStep = 0 | 1 | 2 | 3 | 4;
+export type ViewStep = 0 | 1 | 2 | 3 | 4 | 5;
+export type Mode = 'search' | 'travel';
 
 export interface Spot {
   id: string;
@@ -49,6 +50,15 @@ export interface OmamoriSpec {
   serialNo: string;
 }
 
+export interface SavedRoute {
+  id: string;
+  name: string;
+  createdAt: number;
+  startTime: string;
+  items: { id: string; role?: string; isCore?: boolean }[];
+  prologue: string;
+}
+
 export interface SavedTripState {
   budget: number;
   timeIndex: number;
@@ -58,6 +68,8 @@ export interface SavedTripState {
   omikujiRouteIds: { id: string; role: string; isCore?: boolean }[] | null;
   omikujiResult: OmikujiResult | null;
   stamps: Record<string, string>;
-  routeConfirmed: boolean;
-  aiPrologue: string;
+  routeConfirmed?: boolean;
+  aiPrologue?: string;
+  savedRoutes?: SavedRoute[];
+  activeRouteId?: string | null;
 }

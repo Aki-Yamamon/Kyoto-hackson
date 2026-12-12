@@ -1,4 +1,4 @@
-import { SPOTS } from '../data/spots';
+import { KYOTO_STATION, SPOTS } from '../data/spots';
 import { OmikujiRouteItem, Spot } from '../types/travel';
 
 export const formatYen = (n: number) => `${n.toLocaleString('ja-JP')}円`;
@@ -62,4 +62,33 @@ export function buildOmikujiRoute(core: Spot): OmikujiRouteItem[] {
       return best ? { spot: best, role } : null;
     })
     .filter((item): item is OmikujiRouteItem => item !== null);
+}
+
+export function describeMove(prev: Spot | null, s: Spot, mins: number): string {
+  if (!prev)
+    return s.fare === 0
+      ? `徒歩で約${mins}分`
+      : `${s.line}で移動（約${mins}分・目安 ${formatYen(s.fare)}）`;
+  if (prev.station === s.station) return `同じ駅周辺のため徒歩（約${mins}分）`;
+  if (prev.area === s.area) return `同エリア内を移動（約${mins}分）`;
+  return `${s.line}でエリア間を移動（約${mins}分）`;
+}
+
+export function buildSchedule(spots: Spot[], startTime: string) {
+  let cursor = startTime;
+  const rows = spots.map((spot, i) => {
+    const prev = i > 0 ? spots[i - 1] : null;
+    const moveMins = estimateMoveMinutes(prev, spot);
+    const arrive = addMinutes(cursor, moveMins);
+    const depart = addMinutes(arrive, spot.stayMinutes);
+    cursor = depart;
+    const origin = prev ? prev.name : KYOTO_STATION.name;
+    const gmapUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
+      origin
+    )}&destination=${encodeURIComponent(spot.name)}&travelmode=transit`;
+    return { spot, arrive, depart, gmapUrl, moveLabel: describeMove(prev, spot, moveMins) };
+  });
+  const last = spots[spots.length - 1];
+  const returnArrive = last ? addMinutes(cursor, estimateMoveMinutes(null, last)) : startTime;
+  return { rows, returnArrive };
 }
